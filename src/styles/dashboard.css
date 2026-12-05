@@ -58,3 +58,18 @@
 .dash__table { border-collapse: collapse; margin-top: 1rem; font-size: 0.95rem; font-variant-numeric: tabular-nums; }
 .dash__table th, .dash__table td { text-align: left; padding: 0.35rem 1.5rem 0.35rem 0; border-bottom: 1px solid var(--clear-2); }
 .dash__table th { color: var(--ink-soft); font-weight: 600; }
+
+/* Test rig control card */
+.rig { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 1rem 2rem; }
+.legal .rig__flow { margin: 0; font-size: clamp(2.5rem, 7vw, 3.5rem); font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.rig__flow small { font-size: 1rem; font-weight: 600; color: var(--ink-soft); }
+.legal .rig__parts { display: flex; flex-wrap: wrap; gap: 0.5rem; list-style: none; padding: 0; margin: 0.5rem 0; }
+.legal .rig__parts li { margin: 0; padding: 0.2rem 0.7rem; border-radius: 999px; font-size: 0.85rem; font-weight: 600; background: var(--clear-2); color: var(--ink-soft); }
+.legal .rig__parts li[data-on='true'] { background: #1b6e3a; color: #fff; }
+.legal .rig__fault { min-height: 1.4em; margin: 0.25rem 0; color: #a4161a; font-weight: 600; }
+.rig__controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
+.rig__controls .dash__meta { flex-basis: 100%; margin: 0; }
+.dash__btn.rig__start { background: #1b6e3a; border-color: #1b6e3a; }
+.dash__btn.rig__start:hover { background: #145a2f; }
+.dash__btn.rig__stop { background: #a4161a; border-color: #a4161a; }
+.dash__btn.rig__stop:hover { background: #85110f; }

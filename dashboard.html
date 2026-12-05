@@ -34,6 +34,29 @@
       </section>
 
       <div data-signed-in hidden>
+        <section class="dash__card" aria-labelledby="rig-title">
+          <h2 id="rig-title">Test rig control</h2>
+          <div class="rig">
+            <div class="rig__readout">
+              <p class="rig__flow"><span data-rig-flow>–</span> <small>L/min</small></p>
+              <p class="dash__meta">Total <span data-rig-total>–</span> L · <span data-rig-state>Waiting for rig…</span></p>
+              <ul class="rig__parts" aria-label="Rig parts">
+                <li data-rig-part="bucket">Bucket pump</li>
+                <li data-rig-part="valve">Valve</li>
+                <li data-rig-part="main_pump">Main pump</li>
+              </ul>
+              <p class="rig__fault" role="alert" data-rig-fault></p>
+              <p class="dash__meta" data-rig-seen></p>
+            </div>
+            <div class="rig__controls" data-rig-controls hidden>
+              <button type="button" class="dash__btn rig__start" data-rig-cmd="start">Start</button>
+              <button type="button" class="dash__btn rig__stop" data-rig-cmd="stop">Stop</button>
+              <p class="dash__meta" data-rig-cmd-status></p>
+            </div>
+            <p class="dash__hint" data-rig-viewonly hidden>Only team leads on the hub editor list can start or stop the rig.</p>
+          </div>
+        </section>
+
         <section class="dash__card" aria-labelledby="curve-title">
           <h2 id="curve-title">Voltammetry curve</h2>
           <div class="dash__filters">

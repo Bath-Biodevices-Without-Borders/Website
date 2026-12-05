@@ -1,5 +1,7 @@
 // Team dashboard: signs in to Supabase, reads rig data and draws charts.
-// READ-ONLY: this page must never insert, update or delete rows.
+// The only thing this page ever writes is a Start/Stop request into rig_commands
+// (section 4). The database only accepts those from hub editors (team leads).
+// It must never insert, update or delete any other rows.
 import '@fontsource-variable/archivo/wdth.css';
 import './styles/base.css';
 import './styles/legal.css';
@@ -466,6 +468,89 @@ sensorSelect.addEventListener('change', () => enqueue('sensor', loadSensorData))
 sensorRange.addEventListener('change', () => enqueue('sensor', loadSensorData));
 
 // =====================================================================
+// 4. Test rig control. The rig reports its state to rig_status every
+// ~2 s and collects Start/Stop requests from rig_commands. Requests
+// older than 30 s are ignored by the rig, so a missed one can't fire later.
+// =====================================================================
+const RIG_DEVICE = 'test-rig';
+const RIG_OFFLINE_MS = 10000;   // no report for this long = rig offline
+const rigEl = {
+  flow: $('[data-rig-flow]'), total: $('[data-rig-total]'), state: $('[data-rig-state]'),
+  fault: $('[data-rig-fault]'), seen: $('[data-rig-seen]'),
+  controls: $('[data-rig-controls]'), viewOnly: $('[data-rig-viewonly]'),
+  cmdStatus: $('[data-rig-cmd-status]'),
+  start: $('[data-rig-cmd="start"]'), stop: $('[data-rig-cmd="stop"]'),
+  parts: document.querySelectorAll('[data-rig-part]'),
+};
+const RIG_STATES = { stopped: 'Stopped', priming: 'Priming (waiting for flow)', running: 'Running' };
+let rigStatus = null;
+let rigTicker = null;
+let rigSending = false;
+let lastCommandId = null;
+
+const rigOnline = () => rigStatus && Date.now() - toMs(rigStatus.updated_at) < RIG_OFFLINE_MS;
+
+function renderRig() {
+  const s = rigStatus;
+  const online = rigOnline();
+  rigEl.flow.textContent = s && online ? fmtNum(s.flow_lpm) : '–';
+  rigEl.total.textContent = s ? fmtNum(s.total_litres) : '–';
+  rigEl.state.textContent = !s ? 'Rig has not reported yet' : online ? (RIG_STATES[s.state] || s.state) : 'Offline';
+  rigEl.parts.forEach((li) => (li.dataset.on = String(Boolean(s && online && s[li.dataset.rigPart]))));
+  rigEl.fault.textContent = s?.fault ? `Stopped automatically: ${s.fault}` : '';
+  rigEl.seen.textContent = s ? `Last report from the rig: ${fmtTime(s.updated_at)}` : '';
+  rigEl.start.disabled = rigSending || !online || s.state !== 'stopped';
+  rigEl.stop.disabled = rigSending || !online;
+}
+
+async function loadRigStatus() {
+  const { data, error } = await db.from('rig_status').select('*').eq('device', RIG_DEVICE).maybeSingle();
+  if (error) return fail('Could not load rig status', error);
+  rigStatus = data;
+  renderRig();
+}
+
+async function checkRigControl() {
+  const { data, error } = await db.rpc('rig_can_control');
+  if (error) return fail('Could not check rig permissions', error);
+  rigEl.controls.hidden = !data;
+  rigEl.viewOnly.hidden = Boolean(data);
+}
+
+async function sendRigCommand(command) {
+  if (command === 'start' && !window.confirm('Start the test rig? Make sure someone is with it.')) return;
+  rigSending = true;
+  renderRig();
+  rigEl.cmdStatus.textContent = `Sending ${command}…`;
+  const { data, error } = await db.from('rig_commands').insert({ device: RIG_DEVICE, command }).select('id').single();
+  rigSending = false;
+  renderRig();
+  if (error) {
+    rigEl.cmdStatus.textContent = '';
+    return fail(`Could not send ${command}`, error);
+  }
+  lastCommandId = data.id;
+  rigEl.cmdStatus.textContent = `${command === 'start' ? 'Start' : 'Stop'} sent at ${fmtTime(new Date(), false)}. Waiting for the rig…`;
+}
+rigEl.start.addEventListener('click', () => sendRigCommand('start'));
+rigEl.stop.addEventListener('click', () => sendRigCommand('stop'));
+
+function onRigStatus({ new: s }) {
+  if (s?.device !== RIG_DEVICE) return;
+  rigStatus = s;
+  renderRig();
+}
+const RIG_RESULTS = {
+  delivered: 'The rig received it.',
+  expired: 'The rig did not collect it within 30 s, so it was dropped. Is the rig online?',
+  superseded: 'A newer request replaced it.',
+};
+function onRigCommand({ new: c }) {
+  if (c?.id !== lastCommandId || !c.result) return;
+  rigEl.cmdStatus.textContent = `${c.command === 'start' ? 'Start' : 'Stop'}: ${RIG_RESULTS[c.result] || c.result}`;
+}
+
+// =====================================================================
 // Live updates (Supabase Realtime). Needs the tables in the
 // supabase_realtime publication on the database side.
 // =====================================================================
@@ -529,6 +614,8 @@ function subscribeLive() {
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'measurements' }, onMeasurement)
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'measurements' }, onMeasurement)
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'sensor_readings' }, onSensorReading)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'rig_status' }, onRigStatus)
+    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'rig_commands' }, onRigCommand)
     .subscribe((status, err) => {
       setLive(status === 'SUBSCRIBED');
       if (err) fail('Live updates', err);
@@ -552,16 +639,23 @@ async function start(authSession) {
   setStatus('Loading…');
   await loadSamples();
   if (!isCurrent(gen)) return; // signed out while loading
-  await Promise.all([showMeasurement(), loadPotsData(), loadSensorList().then(loadSensorData)]);
+  await Promise.all([showMeasurement(), loadPotsData(), loadSensorList().then(loadSensorData), loadRigStatus(), checkRigControl()]);
   if (!isCurrent(gen)) return;
   if (!statusEl.classList.contains('is-error')) setStatus('');
   subscribeLive();
+  // Re-check every few seconds so the card shows "Offline" when reports stop.
+  rigTicker = setInterval(renderRig, 2000);
 }
 
 function stop() {
   started = false;
   session++;
   if (channel) { db.removeChannel(channel); channel = null; }
+  clearInterval(rigTicker); rigTicker = null;
+  rigStatus = null; lastCommandId = null; rigSending = false;
+  rigEl.controls.hidden = true; rigEl.viewOnly.hidden = true;
+  rigEl.cmdStatus.textContent = '';
+  renderRig();
   setLive(false);
   destroyCharts();
   samples = []; potsRows = []; sensorPoints = []; sensorUnit = ''; sensorCapped = false;

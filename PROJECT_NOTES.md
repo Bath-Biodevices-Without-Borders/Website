@@ -41,3 +41,10 @@
 - Linked from the footer. Anyone can view it; editing needs an email + password sign-in, and only emails on the editor list (kept in the TBB Supabase project) can edit. The page has `noindex` so search engines skip it.
 - Unlike the rest of the site, the hub talks to Supabase (supabase.co) for its data, and signed-in editors' sessions are kept in the browser's local storage. No cookies or tracking. The privacy/cookie pages may need a line about this; check with the team before changing them.
 - Owner: Lase Lawale (tl2086@bath.ac.uk).
+
+## Rig control on the dashboard (5 Dec 2026)
+- The dashboard now has a "Test rig control" card at the top: live flow, total volume, which parts are on, any automatic-stop reason, and Start/Stop buttons.
+- The dashboard is no longer strictly read-only: its only write is a Start/Stop request into `rig_commands`. The database only accepts these from emails on the hub editor list (team leads); everyone else signed in sees the status but no buttons.
+- The rig (Nano ESP32, sketch v3) calls the `rig_sync` database function every 2 s: it saves its state to `rig_status` and collects the newest request. Requests older than 30 s are dropped, and the rig stops itself if it loses its connection for 30 s during a run.
+- `rig_status` and `rig_commands` are in the `supabase_realtime` publication, so the card updates live.
+- The footer now links "Test rig dashboard" next to the hub link (it is still also in the Legal list).
