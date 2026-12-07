@@ -38,7 +38,7 @@
 
 ## Team project hub (22 Nov 2026)
 - `/hub/` is the team's system hub (schematics with a control overlay, 3D view, parts list, files, change history, requests). It lives in `public/hub/` and is copied into the build as-is, so it doesn't use the shared header/footer or the site's CSP.
-- Linked from the footer. Anyone can view it; editing needs an email + password sign-in, and only emails on the editor list (kept in the TBB Supabase project) can edit. The page has `noindex` so search engines skip it.
+- Linked from the footer. Since 7 Dec 2026 the hub is team-only: it opens on a sign-in page and shows nothing (and loads no data) until someone on the editor list signs in. The database enforces this too: `hub_docs` can only be read by editors. First-timers use "Email me a sign-up link" to create their account; only editor-list emails can create accounts (Supabase "before user created" hook). The page has `noindex` so search engines skip it.
 - Unlike the rest of the site, the hub talks to Supabase (supabase.co) for its data, and signed-in editors' sessions are kept in the browser's local storage. No cookies or tracking. The privacy/cookie pages may need a line about this; check with the team before changing them.
 - Owner: Lase Lawale (tl2086@bath.ac.uk).
 

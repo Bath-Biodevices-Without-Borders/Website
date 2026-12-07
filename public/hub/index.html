@@ -234,10 +234,45 @@ h3 .btn{margin-left:auto;height:24px;padding:0 10px;font-size:12px;text-transfor
   .bar{padding:12px 12px 2px}.listWrap{padding:10px 12px 20px}
   #sheet{bottom:0;z-index:55}
 }
+/* sign-in gate: nothing in the hub is shown until an editor signs in */
+body.locked #app{display:none}
+#gate{position:fixed;inset:0;z-index:30;display:none;align-items:center;justify-content:center;padding:16px;background:var(--bg)}
+body.locked #gate{display:flex}
+#gate .gbox{background:var(--panel);border-radius:20px;width:min(420px,100%);padding:26px 24px 22px;box-shadow:var(--shadow)}
+#gate .gbrand{display:flex;align-items:center;gap:10px;margin-bottom:18px}
+#gate h1{font-size:20px;font-weight:650;margin:0 0 4px}
+#gate p{margin:0 0 14px;color:var(--muted)}
+#gate .gacts{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+#gate .gacts .btn{height:36px;padding:0 18px}
+#gate .gsep{border:0;border-top:1px solid var(--line);margin:18px 0 14px}
+#gate .gmsg{min-height:1.4em;margin:10px 0 0;font-weight:500;color:var(--ink)}
 </style>
 <script>try{var t=localStorage.getItem("hubTheme");document.documentElement.dataset.theme=t||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")}catch(e){document.documentElement.dataset.theme="light"}</script>
 </head>
-<body>
+<body class="locked">
+<div id="gate" role="main" aria-labelledby="gTitle">
+  <div class="gbox">
+    <div class="brand gbrand"><span class="mk">TBB</span><div><b>System Hub</b><small>Bath Bio Devices</small></div></div>
+    <div id="gSignIn">
+      <h1 id="gTitle">Team sign-in</h1>
+      <p>The hub is for Bath Biodevices team leads. Sign in to continue.</p>
+      <form id="gForm" novalidate>
+        <label class="f"><span>Email</span><input id="gEmail" type="email" autocomplete="username" placeholder="you@bath.ac.uk" required></label>
+        <label class="f"><span>Password</span><input id="gPass" type="password" autocomplete="current-password"></label>
+        <div class="gacts"><button class="btn pri" type="submit" id="gGo">Sign in</button></div>
+      </form>
+      <hr class="gsep">
+      <p><b style="color:var(--ink)">First time here, or forgotten your password?</b><br>Enter your email above and we'll email you a link to create your account and set a password. Only emails on the team list get one.</p>
+      <div class="gacts"><button class="btn" type="button" id="gLink">Email me a sign-up link</button></div>
+    </div>
+    <div id="gDenied" hidden>
+      <h1>Not on the team list</h1>
+      <p>You're signed in as <b id="gWho" style="color:var(--ink)"></b>, but that email isn't on the hub's team list. Ask Lala to add it.</p>
+      <div class="gacts"><button class="btn" type="button" id="gOut">Sign out</button></div>
+    </div>
+    <p class="gmsg" id="gMsg" role="status" aria-live="polite"></p>
+  </div>
+</div>
 <div id="app">
   <aside id="side" aria-label="Hub navigation">
     <div class="brand"><span class="mk">TBB</span><div><b>System Hub</b><small>Bath Bio Devices</small></div></div>
@@ -438,14 +473,41 @@ async function refreshAuth(){
   if(!isEditor&&ED_TABS.has(tab))setTab("schematic");btn.title=session?(myName||"")+(isEditor?"":" (view only)"):"";
   setStatus(loadedAll?"ok":"warn",(loadedAll?"Live":"Connecting…")+(isEditor?" · changes save for the whole team":" · view only"));
   scheduleRender();presTrack();
+  updateGate();
 }
+let dataStarted=false;
+function updateGate(){
+  const ok=!!(session&&isEditor);
+  document.body.classList.toggle("locked",!ok);
+  $("#gSignIn").hidden=!!session;
+  $("#gDenied").hidden=!session||ok;
+  $("#gWho").textContent=session?(session.user.email||""):"";
+  if(ok&&!dataStarted){dataStarted=true;startData()}
+}
+$("#gForm").addEventListener("submit",async e=>{e.preventDefault();
+  const email=$("#gEmail").value.trim(),password=$("#gPass").value,msg=$("#gMsg");
+  if(!email||!password){msg.textContent="Enter your email and password.";return}
+  if(!sb){msg.textContent="Couldn’t connect. Check your connection and reload.";return}
+  $("#gGo").disabled=true;msg.textContent="Signing in…";
+  const r=await sb.auth.signInWithPassword({email,password});$("#gGo").disabled=false;
+  if(r.error){msg.textContent=/invalid/i.test(r.error.message)?"Wrong email or password. First time here? Use the sign-up link below.":"Couldn’t sign in: "+r.error.message;return}
+  msg.textContent="";$("#gPass").value="";await refreshAuth()});
+$("#gLink").addEventListener("click",async()=>{const email=$("#gEmail").value.trim(),msg=$("#gMsg");
+  if(!email){msg.textContent="Enter your email first.";$("#gEmail").focus();return}
+  if(!sb){msg.textContent="Couldn’t connect. Check your connection and reload.";return}
+  const ok=await sb.rpc("hub_email_allowed",{p_email:email});
+  if(ok.error){msg.textContent="Couldn’t check that email. Try again.";return}
+  if(!ok.data){msg.textContent="That email isn’t on the team list. Ask Lala to add it.";return}
+  const r=await sb.auth.signInWithOtp({email,options:{shouldCreateUser:true,emailRedirectTo:location.origin+location.pathname+"?setpw=1"}});
+  msg.textContent=r.error?"Couldn’t send the link: "+r.error.message:"Check your email for the link. It signs you in and asks you to set a password."});
+$("#gOut").addEventListener("click",async()=>{await sb.auth.signOut();location.reload()});
 async function uploadFile(file){
   const path=Date.now()+"-"+String(file.name||"file").replace(/[^\w.\-]+/g,"_").slice(-80);
   const r=await sb.storage.from("hub-files").upload(path,file,{contentType:file.type||"application/octet-stream",upsert:false});
   if(r.error)throw r.error;return{id:path,url:""};
 }
 $("#authBtn").addEventListener("click",async()=>{
-  if(session){await sb.auth.signOut();await refreshAuth();toast("Signed out");return}
+  if(session){await sb.auth.signOut();location.reload();return}
   openSignIn();
 });
 function openSignIn(){
@@ -525,11 +587,13 @@ $("#presence").addEventListener("click",e=>{e.stopPropagation();if(!session){$("
 document.addEventListener("click",e=>{if(!e.target.closest("#presPop"))$("#presPop").classList.remove("on")});
 async function init(){
   renderAll();
-  if(!window.supabase||!window.supabase.createClient){setStatus("offline","Couldn’t load. Check your connection and reload.");show3dMsg("Couldn’t load.");return}
+  if(!window.supabase||!window.supabase.createClient){setStatus("offline","Couldn’t load. Check your connection and reload.");show3dMsg("Couldn’t load.");$("#gMsg").textContent="Couldn’t connect. Check your connection and reload.";return}
   sb=window.supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,flowType:"implicit"}});
-  db=makeDb(sb);
   sb.auth.onAuthStateChange(()=>{setTimeout(refreshAuth,0)});
-  await refreshAuth();
+  await refreshAuth();   // shows the sign-in gate, or starts loading if an editor is signed in
+}
+function startData(){
+  db=makeDb(sb);
   startPresence();
   const loaded=new Set();
   const timer=setTimeout(()=>{if(loaded.size<COLLS.length)setStatus("warn","Still connecting… what you see may be out of date.")},10000);
